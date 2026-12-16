@@ -17,6 +17,7 @@ const USAGE = `npm --prefix backend run microdramas:admin -- <comando> --stage d
   install --manifest SERIE.json [--publish] [--apply]
   append  --series ID --first N [--title TITULO] [--subtitles EN.srt] [--publish] [--apply] VIDEO...
   publish --series ID [--through N] [--apply]
+  promote --from dev --stage prod [--apply] (credenciales AWS IAM)
 
 --apply guarda el cambio. Sin esa opción se muestra el plan.
 --email CORREO inicia sesión con Cognito; LUVA_ADMIN_ID_TOKEN acepta un token existente.`;
@@ -27,6 +28,7 @@ const COMMANDS = {
   install: ['manifest', 'publish', 'apply'],
   append: ['series', 'first', 'title', 'subtitles', 'publish', 'apply'],
   publish: ['series', 'through', 'apply'],
+  promote: ['from', 'apply'],
 };
 const ID = /^[a-z0-9][a-z0-9_-]{0,79}$/;
 const SRT = /\d{2}:\d{2}:\d{2},\d{3}\s*-->\s*\d{2}:\d{2}:\d{2},\d{3}/;
@@ -42,10 +44,10 @@ function parseCommand(argv) {
   const [command, ...args] = argv;
   if (command === undefined || argv.includes('--help')) return null;
   if (!Object.hasOwn(COMMANDS, command)) throw new Error('Comando desconocido. Usa --help.');
-  const flags = [...COMMANDS[command], 'stage', 'email'];
+  const flags = [...COMMANDS[command], 'stage', 'email', 'iam'];
   const { values, positionals } = parseArgs({
     args,
-    options: Object.fromEntries(flags.map(flag => [flag, { type: ['apply', 'publish'].includes(flag) ? 'boolean' : 'string' }])),
+    options: Object.fromEntries(flags.map(flag => [flag, { type: ['apply', 'publish', 'iam'].includes(flag) ? 'boolean' : 'string' }])),
     allowPositionals: command === 'append',
   });
   if (!['dev', 'prod'].includes(values.stage)) throw new Error('Indica --stage dev o --stage prod.');
@@ -408,6 +410,45 @@ async function main() {
   const input = parseCommand(process.argv.slice(2));
   if (!input) return console.log(USAGE);
   const { command, values: options, positionals } = input;
+  if (command === 'promote') {
+    return require('./promote-microdramas').promote(options);
+  }
+  if (options.iam) {
+    if (!['list', 'show', 'install'].includes(command)) throw new Error('--iam solo admite list, show, install y promote.');
+    const { connectIam } = require('./promote-microdramas');
+    const connection = await connectIam(options.stage);
+    if (command !== 'install') return console.log(JSON.stringify(command === 'list' ? (await connection.repo.list()).items : summary(await connection.repo.get(options.series)), null, 2));
+    const assets = [];
+    const manifest = await install(options, assets);
+    const planned = validate(manifest, await connection.characters.listCharacters());
+    const existing = await connection.repo.get(planned.series.seriesId).catch(error => { if (error.code !== 'MICRODRAMA_NOT_FOUND') throw error; });
+    if (existing) throw new Error('La serie ya existe. Usa show --iam para verificar su estado.');
+    console.log(JSON.stringify({ stage: options.stage, mode: options.apply ? 'apply' : 'plan', uploads: assets.length, ...summary({ manifest: planned }) }, null, 2));
+    if (!options.apply) return;
+    const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
+    const { createReadStream } = require('node:fs');
+    const { randomUUID } = require('node:crypto');
+    const s3 = new S3Client({ region: process.env.AWS_REGION || 'us-west-2' });
+    for (const asset of assets) {
+      process.stderr.write(`Subiendo ${basename(asset.file)}…\n`);
+      const key = `${asset.folder}/${randomUUID()}-${asset.name}`;
+      const fileStat = await stat(asset.file);
+      await s3.send(new PutObjectCommand({ Bucket: connection.outputs.AssetsBucketName, Key: key, Body: asset.folder === 'microdramaCovers' ? asset.body : createReadStream(asset.file), ContentLength: asset.folder === 'microdramaCovers' ? asset.body.length : fileStat.size, ContentType: asset.contentType, CacheControl: 'public, max-age=31536000, immutable' }));
+      asset.owner[asset.field] = `${connection.outputs.AssetsUrl}/${key}`;
+    }
+    const ready = validate(manifest, await connection.characters.listCharacters());
+    try {
+      await connection.repo.save(ready, 0);
+      const verified = await connection.repo.get(ready.series.seriesId);
+      if (!isDeepStrictEqual(verified.manifest, ready)) throw new Error('La lectura no coincide con el guardado.');
+      await verifyPublic({ publicSeries: async path => {
+        const response = await request(connection.outputs.ApiBaseUrl + path, { label: 'Verificación del catálogo' });
+        return response.json();
+      } }, `/microdramas/${ready.series.seriesId}`, ready);
+      console.log(JSON.stringify({ stage: options.stage, mode: 'applied', ...summary(verified) }, null, 2));
+    } catch (error) { throw new Error(`${error.message} Consulta show --iam antes de reintentar.`); }
+    return;
+  }
   const assets = [];
   const basePath = '/microdramas';
   let manifest;

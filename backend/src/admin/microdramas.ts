@@ -104,8 +104,8 @@ function conflict(error: any): never {
   throw error;
 }
 
-export function createAdminMicrodramasRepository(client = dynamo, characters = createCharactersRepository()) {
-  const table = () => getMicrodramasTableName();
+export function createAdminMicrodramasRepository(client = dynamo, characters = createCharactersRepository(), tableName?: string) {
+  const table = () => tableName || getMicrodramasTableName();
   async function read(seriesId: string): Promise<Row[]> {
     if (!ID.test(seriesId)) invalid('Identificador de serie inválido.');
     const rows: Row[] = [];
