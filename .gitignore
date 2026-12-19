@@ -22,6 +22,7 @@ coverage/
 
 # Generated microdrama media and other production output
 output/
+.venv-microdrama/
 
 # Env files
 # .env

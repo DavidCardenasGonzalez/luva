@@ -8,7 +8,10 @@ EPISODE="${EPISODE:-}"
 CLOSING="${CLOSING:-}"
 FFMPEG="${FFMPEG:-$ROOT/infra/node_modules/ffmpeg-static/ffmpeg}"
 EN_SRT="${EN_SRT:-}"
-LOGO="${LOGO:-$ASSET_DIR/luva_logo.png}"
+if [[ -z "${LOGO:-}" ]]; then
+  LOGO="$ASSET_DIR/luva_logo.png"
+  [[ -f "$LOGO" ]] || LOGO="$ROOT/assets/microdramas/luva_logo.png"
+fi
 OUTPUT="$ASSET_DIR/${OUTPUT_NAME:-microdrama.mp4}"
 TAGLINE="${TAGLINE-Learn English with Stories}"
 BRAND_STYLE="${BRAND_STYLE:-floating}"

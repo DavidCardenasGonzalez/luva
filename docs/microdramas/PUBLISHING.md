@@ -2,13 +2,47 @@
 
 Esta guía conserva el flujo usado para **It's a Date!** y sus siguientes capítulos. Al recibir una solicitud de capítulo nuevo, primero identificar los archivos de origen que el usuario adjunte o indique; después montar y revisar el video. Publicar por Post for Me solo cuando el usuario lo pida y usar el horario que indique.
 
+## Preparar otra computadora
+
+Estas instrucciones se probaron en macOS con Apple Silicon; el transcriptor MLX requiere ese hardware. En otra plataforma, consigue o genera un SRT en inglés con una herramienta compatible y continúa desde «Montaje del video». Los scripts gráficos usan fuentes Arial de macOS y necesitan adaptación en otros sistemas.
+
+1. Actualiza el repositorio en la computadora nueva y abre su carpeta raíz en la terminal o en Codex. Confirma que contiene esta guía, `AGENTS.md` y los scripts de `scripts/`.
+2. Instala Python 3.11 y FFmpeg. El FFmpeg elegido debe incluir los filtros `subtitles` (libass) y `drawtext`, además de los codificadores H.264 y AAC. Verifica, por ejemplo, con `ffmpeg -filters` y `ffmpeg -encoders`. Los scripts usan primero `infra/node_modules/ffmpeg-static/ffmpeg` si existe; para escoger otro define `FFMPEG` con la ruta completa.
+3. Crea un entorno virtual fuera de `output/` y actívalo. Desde la raíz del repo:
+
+   ```sh
+   python3.11 -m venv .venv-microdrama
+   source .venv-microdrama/bin/activate
+   python -m pip install -r scripts/requirements-microdrama.txt
+   ```
+
+   Ejecuta los comandos de esta guía con el entorno activado para que `python3` encuentre Pillow. La primera transcripción descarga el modelo público; las siguientes usan la caché local. Para transcribir, `ffmpeg` también debe estar disponible en `PATH`.
+4. El logo reutilizable está en `assets/microdramas/luva_logo.png`. Descarga los videos y la portada original de la serie. El directorio `output/` está ignorado por Git, por lo que los medios y entregables de otra computadora no aparecerán automáticamente.
+5. Para publicar en redes, copia `scripts/environment.local.example.json` a `scripts/environment.local.json` y reemplaza el marcador por la clave de Post for Me **en esa computadora**. El archivo local está ignorado por Git; no pegues la clave en el chat ni la incluyas en un commit. La edición y la transcripción local no requieren esta clave.
+
+Para instalar episodios en la app Luva, en lugar de publicarlos en redes, sigue [ADMIN.md](ADMIN.md): utiliza una sesión administrativa y configuración de backend independientes de la clave de Post for Me.
+
+## Generar subtítulos en inglés
+
+Si no hay SRT, usa el transcriptor local en una Mac con Apple Silicon y el entorno activado:
+
+```sh
+python scripts/transcribe_microdrama.py \
+  --output-dir output/mi_serie \
+  /ruta/episode_01.mp4 /ruta/episode_02.mp4
+```
+
+Produce `episode_01_en.srt`, `episode_02_en.srt`, etc. No reemplaza archivos existentes salvo que se indique `--overwrite`. El modelo usado es `mlx-community/whisper-large-v3-turbo`; se puede cambiar con `--model`. La transcripción es automática: contrasta el texto y los tiempos con el audio y el guion si existe, especialmente nombres, cifras, silencios y frases poco claras. Corrige los SRT antes de quemarlos; no inventes diálogo. El transcriptor puede omitir o repetir palabras, y sus filtros pueden eliminar fragmentos.
+
+Una vez revisado el SRT, ejecuta el montaje y crea la portada de cada capítulo con las instrucciones siguientes. El proceso no programa ninguna publicación automáticamente: para cada post indica el caption apropiado para la serie y el horario solicitado, y usa el script de Post for Me. Registra los ID y comprueba los resultados de cada red después de la hora programada antes de cualquier reintento.
+
 ## Archivos por capítulo
 
 - Video original del capítulo (`episode_NN.mp4`).
 - Subtítulos SRT en inglés (`episode_NN_en.srt`). No agregar subtítulos en español salvo que el usuario cambie esa instrucción.
 - Clip final/cierre que corresponda a la serie.
   Si la serie no tiene cierre y se pide omitirlo, deja `CLOSING` sin definir; el montaje conserva el audio original del capítulo.
-- Logo Luva y arte original de portada. Reutilizar el arte existente; no generar una portada nueva.
+- Logo Luva y arte original de portada. Reutilizar el arte existente; no generar una portada nueva salvo que el usuario lo pida.
 
 Los medios y entregables generados se guardan en `output/its_a_date_episode_01/` (ignorado por Git). Las herramientas reutilizables están en `scripts/` y la guía en este archivo.
 

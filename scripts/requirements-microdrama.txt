@@ -1,0 +1,3 @@
+# MLX Whisper requires Apple Silicon. The first transcription downloads the model.
+mlx-whisper==0.4.3
+Pillow>=10,<14
